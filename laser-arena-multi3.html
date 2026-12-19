@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>ساحة الليزر</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<style>
+:root{--bg:#0b1020;--fg:#eef3ff;--a:#22e3ff;--b:#ff3d81}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{height:100%;margin:0;background:#000;color:var(--fg);font-family:system-ui,Tahoma,sans-serif;overflow:hidden}
+video,canvas{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+#menu{position:fixed;inset:0;z-index:5;background:rgba(11,16,32,.95);padding:18px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+h1{margin:0;color:var(--a)}
+button{font:inherit;color:var(--fg);background:#1b2547;border:1px solid #33427a;border-radius:12px;padding:12px}
+button.m{background:var(--b);border:0;font-weight:700}
+textarea{width:100%;height:80px;background:#111a36;color:var(--fg);border:1px solid #33427a;border-radius:10px;padding:8px;font-size:11px;direction:ltr;user-select:text}
+.r{display:flex;gap:8px}.r>*{flex:1}
+#hud{position:fixed;inset:0;z-index:3;pointer-events:none;padding:env(safe-area-inset-top,0) 14px 0}
+#top{display:flex;justify-content:space-between;padding-top:12px;font-weight:700;text-shadow:0 1px 3px #000}
+#hp{height:10px;background:#0008;border-radius:6px;overflow:hidden;margin-top:6px}#hpb{height:100%;width:100%}
+#fire{position:fixed;z-index:4;bottom:calc(120px + env(safe-area-inset-bottom,0));left:50%;transform:translateX(-50%);width:96px;height:96px;border-radius:50%;background:var(--b);border:4px solid #fff;font-weight:700}
+#frame{position:fixed;inset:0;z-index:2;pointer-events:none;border:18px solid;display:none}
+#msg{position:fixed;z-index:6;top:30%;width:100%;text-align:center;font-size:22px;font-weight:700;text-shadow:0 2px 6px #000;pointer-events:none}
+#flash{position:fixed;inset:0;z-index:3;background:#f00;opacity:0;pointer-events:none;transition:opacity .25s}
+.hid{display:none!important}
+@media (orientation:landscape){#fire{left:auto;right:calc(30px + env(safe-area-inset-right,0));transform:none;bottom:calc(75px + env(safe-area-inset-bottom,0));width:84px;height:84px}#frame{border-width:12px}}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<canvas id="c"></canvas><canvas id="p" width="96" height="72" class="hid"></canvas>
+<div id="frame"></div><div id="flash"></div><div id="msg"></div>
+<div id="hud" class="hid"><div id="top"><span id="sc"></span><span id="wv"></span><span id="am"></span></div><div id="hp"><div id="hpb"></div></div></div>
+<button id="fire" class="hid">نار</button>
+<div id="menu">
+<h1>ساحة الليزر</h1>
+<button class="m" id="solo">لعب فردي ضد بوتات</button>
+<b>مبارزة مع صاحبك (موبايلين)</b>
+<div class="r"><button id="mk">أنا أنشئ الغرفة</button><button id="jn">أنا أنضم</button></div>
+<div id="sig" class="hid">
+<div id="s1" class="hid"><div>1) ابعت الكود ده لصاحبك:</div><textarea id="o1" readonly></textarea><button id="cp">نسخ / مشاركة</button><div style="margin-top:8px">2) الصق الرد اللي رجعلك:</div><textarea id="i1"></textarea><button class="m" id="ok1">اتصال</button></div>
+<div id="s2" class="hid"><div>1) الصق الكود اللي جالك:</div><textarea id="i2"></textarea><button class="m" id="ok2">إنشاء الرد</button><div style="margin-top:8px">2) ابعت الرد ده لصاحبك:</div><textarea id="o2" readonly></textarea><button id="cp2">نسخ / مشاركة</button></div>
+</div>
+<div style="font-size:13px;opacity:.75;line-height:1.6">في المبارزة كل لاعب حواليه إطار ملون (اللي بيبدأ ماجنتا، والمنضم أخضر). صوّب في نص الإطار الملون عند صاحبك وانت شايفه في الكاميرا. الأفضل إضاءة معتدلة والمسافة قريبة. الاتصال بين الموبايلين بيشتغل أحسن لو على نفس الواي فاي.</div>
+</div>
+<script>
+const $=i=>document.getElementById(i),say=(t,ms=1500)=>{$('msg').textContent=t;setTimeout(()=>{if($('msg').textContent===t)$('msg').textContent=''},ms)};
+const cv=$('c'),cx=cv.getContext('2d'),pc2=$('p').getContext('2d',{willReadFrequently:true});
+let cw,ch;function rs(){cw=cv.width=innerWidth*devicePixelRatio;ch=cv.height=innerHeight*devicePixelRatio}addEventListener('resize',rs);rs();
+const W={dmg:1,mag:15,rate:300};let mode='',hp=100,ammo=W.mag,reload=false,last=0,run=false,score=0,wave=1,bots=[],yaw=0,pitch=0,a0=null,hasOri=false,fxT=0;
+const wrap=d=>((d+540)%360)-180;
+async function cam(){try{const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});$('v').srcObject=s;await $('v').play()}catch(e){say('الكاميرا مش شغالة. لازم تفتح الصفحة من لينك https وتسمح بالكاميرا',4000)}
+ try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}
+ addEventListener('deviceorientation',e=>{if(e.alpha==null||e.beta==null)return;const r=Math.PI/180,a=e.alpha*r,b=e.beta*r,g=(e.gamma||0)*r,sa=Math.sin(a),ca=Math.cos(a),sb=Math.sin(b),sg=Math.sin(g),cg=Math.cos(g);
+  const fx=-(ca*sg+sa*sb*cg),fy=-(sa*sg-ca*sb*cg),fz=-Math.cos(b)*cg,h=Math.atan2(fx,fy)/r;hasOri=true;if(a0===null)a0=h;yaw=wrap(h-a0);pitch=Math.asin(Math.max(-1,Math.min(1,fz)))/r})}
+function hud(){$('sc').textContent=mode==='solo'?'النقاط '+score:'مبارزة';$('wv').textContent=mode==='solo'?'الموجة '+wave:'';$('am').textContent=reload?'تعبئة...':ammo+'/'+W.mag;$('hpb').style.width=Math.max(0,hp)+'%';$('hpb').style.background=hp>40?'#6dff9c':'#ff3d81'}
+function begin(m){mode=m;hp=100;ammo=W.mag;score=0;wave=1;reload=false;run=true;$('menu').classList.add('hid');['hud','fire'].forEach(i=>$(i).classList.remove('hid'));
+ if(m==='solo')spawn();else{$('frame').style.display='block';$('frame').style.borderColor=COL[role];$('frame').style.boxShadow='inset 0 0 40px '+COL[role]}hud()}
+function spawn(){bots=[];for(let i=0;i<2+wave;i++)bots.push({y:Math.random()*360-180,p:Math.random()*30-10,hp:2+(wave>>1),t:1+Math.random()*3})}
+function hurt(d){hp-=d;$('flash').style.opacity=.5;setTimeout(()=>$('flash').style.opacity=0,200);navigator.vibrate&&navigator.vibrate(80);hud();if(hp<=0)over(false)}
+function over(win){if(!run)return;run=false;if(mode==='duel'&&!win)send({t:'dead'});say(win?'كسبت! 🎉':'خسرت!',3000);setTimeout(()=>location.reload(),3200)}
+const HUE={host:300,guest:140},COL={host:'#ff2bd6',guest:'#2bff7a'};let role='';
+function detect(){const v=$('v');if(!v.videoWidth)return false;pc2.drawImage(v,0,0,96,72);const d=pc2.getImageData(34,24,28,24).data,t=HUE[role==='host'?'guest':'host'];let n=0;
+ for(let i=0;i<d.length;i+=4){const r=d[i]/255,g=d[i+1]/255,b=d[i+2]/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),df=mx-mn;if(mx<.45||df/mx<.45)continue;let h=mx===r?((g-b)/df)%6:mx===g?(b-r)/df+2:(r-g)/df+4;h=(h*60+360)%360;if(Math.abs(wrap(h-t))<28)n++}
+ return n>28*24*.05}
+function fire(){if(!run||reload)return;const n=performance.now();if(n-last<W.rate)return;last=n;if(ammo<=0){rl();return}ammo--;navigator.vibrate&&navigator.vibrate(20);fxT=n;
+ if(mode==='duel'){if(detect()){send({t:'hit',d:10});say('إصابة!',600)}}
+ else{const f=ch/devicePixelRatio/55;let best=null,bd=1e9;bots.forEach(b=>{const d=Math.hypot(wrap(b.y-yaw),b.p-pitch);if(d<8&&d<bd){bd=d;best=b}});
+  if(best){best.hp-=W.dmg;if(best.hp<=0){bots.splice(bots.indexOf(best),1);score+=10;say('تاج!')}}
+  if(!bots.length){wave++;say('الموجة '+wave);setTimeout(spawn,1200)}}
+ if(ammo<=0)rl();hud()}
+function rl(){if(reload)return;reload=true;hud();setTimeout(()=>{ammo=W.mag;reload=false;hud()},1100)}
+$('fire').addEventListener('touchstart',e=>{e.preventDefault();fire()},{passive:false});$('fire').onclick=fire;cv.addEventListener('touchstart',e=>{e.preventDefault();fire()},{passive:false});
+function loop(n){requestAnimationFrame(loop);cx.clearRect(0,0,cw,ch);if(!run)return;const dp=devicePixelRatio,f=Math.max(innerWidth,innerHeight)/65;
+ if(mode==='solo')bots.forEach(b=>{b.t=(b.t||2)-1/60;if(b.t<=0){b.t=1.5+Math.random()*2.5;hurt(5+wave)}const dx=wrap(b.y-yaw);if(Math.abs(dx)>45)return;const x=cw/2+dx*f*dp,y=ch/2-(b.p-pitch)*f*dp;cx.fillStyle='#ff3d81';cx.shadowColor='#ff3d81';cx.shadowBlur=20;cx.beginPath();cx.arc(x,y,34*dp,0,7);cx.fill();cx.shadowBlur=0});
+ const mx=cw/2,my=ch/2,k=dp;cx.strokeStyle=n-fxT<100?'#fff':'#22e3ff';cx.lineWidth=2*k;cx.beginPath();cx.arc(mx,my,18*k,0,7);[[-30,-8,0,0],[8,30,0,0],[0,0,-30,-8],[0,0,8,30]].forEach(a=>{cx.moveTo(mx+a[0]*k,my+a[2]*k);cx.lineTo(mx+a[1]*k,my+a[3]*k)});cx.stroke()}
+requestAnimationFrame(loop);
+$('solo').onclick=async()=>{await cam();begin('solo')};
+// ---- multiplayer (WebRTC, manual code exchange) ----
+let pc,dc;const enc=d=>btoa(unescape(encodeURIComponent(JSON.stringify(d)))),dec=s=>JSON.parse(decodeURIComponent(escape(atob(s.replace(/\s/g,'')))));
+const send=m=>{try{dc&&dc.readyState==='open'&&dc.send(JSON.stringify(m))}catch(e){}};
+function mkpc(){pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});pc.onconnectionstatechange=async()=>{if(pc.connectionState==='connected'&&!run){await cam();begin('duel')}if(pc.connectionState==='failed')say('الاتصال فشل. جرب نفس الواي فاي',3000)}}
+function setdc(){dc.onmessage=e=>{const m=JSON.parse(e.data);if(m.t==='hit')hurt(m.d);if(m.t==='dead')over(true)}}
+const gathered=()=>new Promise(r=>{if(pc.iceGatheringState==='complete')return r();pc.onicegatheringstatechange=()=>pc.iceGatheringState==='complete'&&r();setTimeout(r,4000)});
+const share=t=>{if(navigator.share)navigator.share({text:t}).catch(()=>{});else{navigator.clipboard&&navigator.clipboard.writeText(t);say('اتنسخ')}};
+$('mk').onclick=async()=>{role='host';$('sig').classList.remove('hid');$('s1').classList.remove('hid');$('s2').classList.add('hid');mkpc();dc=pc.createDataChannel('g');setdc();await pc.setLocalDescription(await pc.createOffer());await gathered();$('o1').value=enc(pc.localDescription)};
+$('cp').onclick=()=>share($('o1').value);$('cp2').onclick=()=>share($('o2').value);
+$('ok1').onclick=async()=>{try{await pc.setRemoteDescription(dec($('i1').value));say('بيتصل...')}catch(e){say('الكود غلط')}};
+$('jn').onclick=()=>{role='guest';$('sig').classList.remove('hid');$('s2').classList.remove('hid');$('s1').classList.add('hid')};
+$('ok2').onclick=async()=>{try{mkpc();pc.ondatachannel=e=>{dc=e.channel;setdc()};await pc.setRemoteDescription(dec($('i2').value));await pc.setLocalDescription(await pc.createAnswer());await gathered();$('o2').value=enc(pc.localDescription)}catch(e){say('الكود غلط')}};
+</script>
+</body>
+</html>
